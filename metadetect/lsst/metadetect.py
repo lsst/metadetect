@@ -19,6 +19,8 @@ from lsst.pipe.base import Task
 from lsst.meas.algorithms import SourceDetectionTask
 from lsst.meas.extensions.scarlet import ScarletDeblendTask
 
+from .mag_radius import mag_radius_registry
+
 from .. import procflags
 
 from .skysub import subtract_sky_mbexp
@@ -32,6 +34,12 @@ from .defaults import (
     DEFAULT_METACAL_CONFIG,
 )
 from . import measure
+from .masking import (
+    apply_apodized_bright_masks_mbexp,
+    apply_apodized_edge_masks_mbexp,
+    convert_refcat_to_bright_info,
+    get_mask_frac,
+)
 from .metacal_exposures import get_metacal_mbexps_fixnoise
 from . import util
 
@@ -48,11 +56,14 @@ def run_metadetect(
     config=None,
     show=False,
     border=0,
+    ref_cat=None,
 ):
     """
     Run metadetection on the input MultiBandObsList
 
-    Note that bright object masking must be applied outside of this function.
+    Apodized edge masking is applied inside this function.  Bright object
+    masking is applied as well when a reference catalog is provided via
+    ``ref_cat``.
 
     Parameters
     ----------
@@ -84,6 +95,9 @@ def run_metadetect(
     border: int, optional
         If positive, detections whose centroids lie ``border`` pixels away from
         the bounding box edge of ``mbexp`` will be excluded for measurement.
+    ref_cat: lsst.afw.table.SimpleCatalog, optional
+        Reference catalog used to mask bright objects.  If provided, bright
+        object apodization masks are applied before measurement.
 
     Returns
     -------
@@ -126,6 +140,7 @@ def run_metadetect(
         ormasks,
         show=show,
         border=border,
+        ref_cat=ref_cat,
     )
     return result
 
@@ -207,6 +222,11 @@ class MetadetectConfig(Config):
         optional=True,
     )
 
+    mag_radius_relation = mag_radius_registry.makeField(
+        doc="Magnitude-to-mask-radius relation used to size bright-object masks.",
+        default="dp2",
+    )
+
     def setDefaults(self):
         super().setDefaults()
 
@@ -232,9 +252,41 @@ class MetadetectTask(Task):
         ormasks=None,
         show=False,
         border=0,
+        ref_cat=None,
     ):
         # This is to support methods that are not yet refactored.
         config = frozendict(self.config.toDict())
+
+        # Apodize the images before any measurement takes place.  Edge masking
+        # is always applied; bright-object masking is applied when a reference
+        # catalog is provided.  These functions mutate the exposures in place,
+        # so they must run before sky-subtraction, PSF fitting and metacal.
+        apply_apodized_edge_masks_mbexp(
+            mbexp=mbexp,
+            noise_mbexp=noise_mbexp,
+            mfrac_mbexp=mfrac_mbexp,
+            ormasks=ormasks,
+        )
+        if ref_cat is not None:
+            mag_radius_relation = self.config.mag_radius_relation.active
+            bright_info = convert_refcat_to_bright_info(
+                ref_cat, mag_radius_relation
+            )
+            apply_apodized_bright_masks_mbexp(
+                mbexp=mbexp,
+                bright_info=bright_info,
+                noise_mbexp=noise_mbexp,
+                mfrac_mbexp=mfrac_mbexp,
+                ormasks=ormasks,
+            )
+
+        # Compute the scalar masked fraction after apodization has set mfrac
+        # to 1 in the masked regions.
+        mask_frac = (
+            get_mask_frac(mfrac_mbexp, trim_pixels=0)
+            if mfrac_mbexp is not None
+            else None
+        )
 
         shear_bands = config['shear_bands'] or mbexp.bands
         if not all(band in mbexp.bands for band in shear_bands):
@@ -308,6 +360,11 @@ class MetadetectTask(Task):
                 add_original_psf(psf_stats, res)
 
             result[shear_str] = res
+
+        # The scalar masked fraction (max over bands of the mean mfrac) is
+        # computed here because apodization now happens inside this method.
+        # Unlike '_diagnostics', downstream callers may rely on this value.
+        result['mask_frac'] = mask_frac
 
         # For additional information needed only for unit tests, include them
         # under a catch-all key called '_diagnostics'. The calling code must

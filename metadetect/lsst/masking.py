@@ -153,3 +153,77 @@ def apply_apodized_bright_masks_mbexp(
             if ormasks is not None:
                 for ormask in ormasks:
                     ormask |= expanded_bmask
+
+
+def convert_refcat_to_bright_info(ref_cat, mag_radius_relation):
+    """Convert a reference catalog to a bright object info dictionary.
+
+    Parameters
+    ----------
+    ref_cat : `lsst.afw.table.SimpleCatalog`
+        Reference catalog to convert.
+    mag_radius_relation : callable
+        An instantiated magnitude-to-mask-radius relation (see
+        `metadetect.lsst.mag_radius`). Called as
+        ``mag_radius_relation(mag)`` with a 1-D array of magnitudes and
+        returns a 1-D array of mask radii in pixels of the same shape.
+
+    Returns
+    -------
+    bright_info : `dict` [ `str`, `numpy.ndarray` ] or `None`
+        Dictionary containing the right ascension and declination of the
+        bright objects in the reference catalog, or `None` if no bright
+        objects are found.
+    """
+    # We take in the whole ref_cat not just a particular flux to have the
+    # flexibility to adjust the mapping based on other columns if needed.
+    mag = -2.5 * np.log10(ref_cat["phot_g_mean_flux"]) + 31.4
+    if not (cuts := (mag <= 17)).any():
+        return None
+
+    # The radius_pixel calculation needs to happen in tandem with the
+    # pixelMargin config field (see drp_tasks MetadetectionShearConfig).
+    mag = mag[cuts]
+
+    radius_pixels = mag_radius_relation(mag)
+
+    bright_info = {"radius_pixels": radius_pixels}
+
+    # Metadetect expects RA, DEC to be in degrees, while the LSST Science
+    # Pipelines typically work in radians.
+    # TODO: it is more efficient to convert it to pixel coordinates here
+    # to avoid multiple WCS calls and pass those entries that are close
+    # enough to a given cell. This change needs to happen in the
+    # metadetect package as well.
+    bright_info["ra"] = ref_cat[cuts]["coord_ra"] * 180.0 / np.pi
+    bright_info["dec"] = ref_cat[cuts]["coord_dec"] * 180.0 / np.pi
+
+    return bright_info
+
+
+def get_mask_frac(mfrac_mbexp, trim_pixels=0):
+    """Get the average mask frac for each band and return the max of those.
+
+    Parameters
+    ----------
+    mfrac_mbexp : iterable of `lsst.afw.image.ExposureF`
+        The per-band mfrac exposures.
+    trim_pixels : `int`, optional
+        Number of pixels to trim from each edge before averaging.
+
+    Returns
+    -------
+    mask_frac : `float`
+        The maximum over bands of the mean masked fraction.
+    """
+    mask_fracs = []
+    for mfrac_exp in mfrac_mbexp:
+        mfrac = mfrac_exp.image.array
+        dim = mfrac.shape[0]
+        mfrac = mfrac[
+            trim_pixels : dim - trim_pixels - 1,
+            trim_pixels : dim - trim_pixels - 1,
+        ]
+        mask_fracs.append(mfrac.mean())
+
+    return max(mask_fracs)
