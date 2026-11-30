@@ -44,7 +44,13 @@ def apply_apodized_edge_masks_mbexp(
                 exps.append(noise_mbexp[band])
 
             for exp in exps:
-                exp.image.array[msk] *= ap_mask[msk]
+                # Only attenuate pixels that have not already been apodized by
+                # this edge mask, so that re-applying the mask is idempotent.
+                # The variance, mask and mfrac updates below are idempotent on
+                # their own, but the image multiplication is not.
+                todo = (exp.mask.array[msk] & edge) == 0
+                w = (msk[0][todo], msk[1][todo])
+                exp.image.array[w] *= ap_mask[w]
                 exp.variance.array[msk] = np.inf
                 exp.mask.array[msk] |= edge
 
@@ -122,7 +128,13 @@ def apply_apodized_bright_masks_mbexp(
                 exps.append(noise_mbexp[band])
 
             for exp in exps:
-                exp.image.array[msk] *= ap_mask[msk]
+                # Only attenuate pixels that have not already been apodized by
+                # this bright mask, so that re-applying the mask is idempotent.
+                # The variance, mask and mfrac updates below are idempotent on
+                # their own, but the image multiplication is not.
+                todo = (exp.mask.array[msk] & bright) == 0
+                w = (msk[0][todo], msk[1][todo])
+                exp.image.array[w] *= ap_mask[w]
                 exp.variance.array[msk] = np.inf
                 exp.mask.array[msk] |= bright
 
@@ -221,8 +233,8 @@ def get_mask_frac(mfrac_mbexp, trim_pixels=0):
         mfrac = mfrac_exp.image.array
         dim = mfrac.shape[0]
         mfrac = mfrac[
-            trim_pixels : dim - trim_pixels - 1,
-            trim_pixels : dim - trim_pixels - 1,
+            trim_pixels:dim - trim_pixels - 1,
+            trim_pixels:dim - trim_pixels - 1,
         ]
         mask_fracs.append(mfrac.mean())
 
