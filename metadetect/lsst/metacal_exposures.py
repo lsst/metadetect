@@ -15,6 +15,34 @@ INTERP = 'lanczos15'
 STEP = 0.01
 
 
+def _get_ellip_dilation(e1, e2, T):
+    """
+    when making a new image after shearing, we need to dilate the PSF to hide
+    modes that get exposed
+    """
+    from ngmix import moments
+
+    irr, irc, icc = moments.e2mom(e1, e2, T)
+
+    mat = np.zeros((2, 2))
+    mat[0, 0] = irr
+    mat[0, 1] = irc
+    mat[1, 0] = irc
+    mat[1, 1] = icc
+
+    eigs = np.linalg.eigvals(mat)
+
+    dilation = eigs.max() / (T / 2.0)
+    dilation = np.sqrt(dilation)
+
+    dilation = 1.0 + 2 * (dilation - 1.0)
+
+    if dilation > 1.1:
+        dilation = 1.1
+
+    return dilation
+
+
 def get_metacal_mbexps_fixnoise(
     mbexp, noise_mbexp, types=None, psf_stats=None, *, config=None,
 ):
@@ -367,34 +395,6 @@ def _get_fitgauss_target_psf(e1, e2, T, flux):
         sigma=sigma,
         flux=flux,
     )
-
-
-def _get_ellip_dilation(e1, e2, T):
-    """
-    when making a new image after shearing, we need to dilate the PSF to hide
-    modes that get exposed
-    """
-    from ngmix import moments
-
-    irr, irc, icc = moments.e2mom(e1, e2, T)
-
-    mat = np.zeros((2, 2))
-    mat[0, 0] = irr
-    mat[0, 1] = irc
-    mat[1, 0] = irc
-    mat[1, 1] = icc
-
-    eigs = np.linalg.eigvals(mat)
-
-    dilation = eigs.max() / (T / 2.0)
-    dilation = np.sqrt(dilation)
-
-    dilation = 1.0 + 2 * (dilation - 1.0)
-
-    if dilation > 1.1:
-        dilation = 1.1
-
-    return dilation
 
 
 def _get_gauss_target_psf(psf, flux):
