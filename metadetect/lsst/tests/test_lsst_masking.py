@@ -485,8 +485,178 @@ def test_apply_apodized_bright_masks_metadetect(show=False):
     assert found
 
 
+def snapshot_masking_state(data):
+    """Take copies of everything the apodization functions mutate in place."""
+    bands = data['mbexp'].bands
+    return {
+        'image': {b: data['mbexp'][b].image.array.copy() for b in bands},
+        'variance': {b: data['mbexp'][b].variance.array.copy() for b in bands},
+        'mask': {b: data['mbexp'][b].mask.array.copy() for b in bands},
+        'noise_image': {
+            b: data['noise_mbexp'][b].image.array.copy() for b in bands
+        },
+        'noise_mask': {
+            b: data['noise_mbexp'][b].mask.array.copy() for b in bands
+        },
+        'mfrac': {b: data['mfrac_mbexp'][b].image.array.copy() for b in bands},
+        'ormasks': [ormask.copy() for ormask in data['ormasks']],
+    }
+
+
+def assert_masking_idempotent(data, before, after):
+    """Assert that a second apodization pass does not change anything.
+
+    All of the in-place updates are idempotent: the mask planes use ``|=``,
+    the variance is set to infinity and the mfrac is set to one.  The image
+    multiplication is not idempotent on its own, but the masking functions
+    only attenuate pixels that have not already been apodized (guarded by the
+    apodization mask bit), so the image and noise image planes must be
+    unchanged by a repeated application as well.
+    """
+    bands = data['mbexp'].bands
+    for b in bands:
+        # np.array_equal treats inf == inf as equal (no NaNs are involved).
+        assert np.array_equal(before['image'][b], after['image'][b])
+        assert np.array_equal(before['noise_image'][b], after['noise_image'][b])
+        assert np.array_equal(before['variance'][b], after['variance'][b])
+        assert np.array_equal(before['mask'][b], after['mask'][b])
+        assert np.array_equal(before['noise_mask'][b], after['noise_mask'][b])
+        assert np.array_equal(before['mfrac'][b], after['mfrac'][b])
+
+    for before_ormask, after_ormask in zip(before['ormasks'], after['ormasks']):
+        assert np.array_equal(before_ormask, after_ormask)
+
+
+@pytest.mark.skipif(
+    skip_tests_on_simulations,
+    reason='descwl_shear_sims and/or descwl_coadd not available'
+)
+def test_apply_apodized_edge_masks_idempotent():
+    """Apodizing the edges twice leaves the mask state unchanged.
+
+    The calling code (e.g. drp_tasks) may apodize the images before passing
+    them to metadetect, which now also apodizes internally.  This test ensures
+    that a repeated edge apodization is a no-op.
+    """
+    ntrial = 3
+    seed = 101
+    dim = 250
+    rng = np.random.RandomState(seed=seed)
+
+    sim_data = make_lsst_sim(rng=rng, dim=dim)
+    data = do_coadding(rng=rng, sim_data=sim_data, nowarp=True)
+
+    # snapshot the pristine state, before any apodization
+    pristine = snapshot_masking_state(data)
+
+    # works in place
+    masking.apply_apodized_edge_masks_mbexp(
+        mbexp=data['mbexp'],
+        noise_mbexp=data['noise_mbexp'],
+        mfrac_mbexp=data['mfrac_mbexp'],
+        ormasks=data['ormasks'],
+    )
+    before = snapshot_masking_state(data)
+
+    # the pristine (pre-apodization) state must differ from the apodized,
+    # so the check must fail against it
+    with pytest.raises(AssertionError):
+        assert_masking_idempotent(data, pristine, before)
+
+    # sanity check: the first pass actually masked something
+    band0 = data['mbexp'].bands[0]
+    assert np.any(np.isinf(data['mbexp'][band0].variance.array))
+
+    assert ntrial > 0
+    for _ in range(ntrial):
+        masking.apply_apodized_edge_masks_mbexp(
+            mbexp=data['mbexp'],
+            noise_mbexp=data['noise_mbexp'],
+            mfrac_mbexp=data['mfrac_mbexp'],
+            ormasks=data['ormasks'],
+        )
+        after = snapshot_masking_state(data)
+
+        assert_masking_idempotent(data, before, after)
+
+
+@pytest.mark.skipif(
+    skip_tests_on_simulations,
+    reason='descwl_shear_sims and/or descwl_coadd not available'
+)
+def test_apply_apodized_bright_masks_idempotent():
+    """Apodizing bright-object masks twice leaves the mask state unchanged."""
+    ntrial = 3
+    nmasked = 2
+
+    seed = 101
+    dim = 200
+    rng = np.random.RandomState(seed=seed)
+
+    sim_data = make_lsst_sim(rng=rng, dim=dim)
+    data = do_coadding(rng=rng, sim_data=sim_data, nowarp=True)
+
+    bands = data['mbexp'].bands
+
+    dtype = [('ra', 'f8'), ('dec', 'f8'), ('radius_pixels', 'f8')]
+
+    wcs = data['mbexp'][bands[0]].getWcs()
+
+    buff = 21
+
+    exp = data['mbexp'][bands[0]]
+    dims = exp.image.array.shape
+    dim = dims[0]
+
+    x = rng.uniform(low=buff, high=dim-buff, size=nmasked)
+    y = rng.uniform(low=buff, high=dim-buff, size=nmasked)
+    radius = rng.uniform(low=10, high=20, size=nmasked)
+    ra, dec = wcs.pixelToSkyArray(x=x, y=y, degrees=True)
+    bright_info = np.zeros(nmasked, dtype=dtype)
+    bright_info['ra'] = ra
+    bright_info['dec'] = dec
+    bright_info['radius_pixels'] = radius
+
+    # snapshot the pristine state, before any apodization
+    pristine = snapshot_masking_state(data)
+
+    # works in place
+    masking.apply_apodized_bright_masks_mbexp(
+        mbexp=data['mbexp'],
+        bright_info=bright_info,
+        noise_mbexp=data['noise_mbexp'],
+        mfrac_mbexp=data['mfrac_mbexp'],
+        ormasks=data['ormasks'],
+    )
+    before = snapshot_masking_state(data)
+
+    # the pristine (pre-apodization) state must differs from the apodized,
+    # so the check must fail against it
+    with pytest.raises(AssertionError):
+        assert_masking_idempotent(data, pristine, before)
+
+    # sanity check: the first pass actually masked something
+    band0 = data['mbexp'].bands[0]
+    assert np.any(np.isinf(data['mbexp'][band0].variance.array))
+
+    assert ntrial > 0
+    for _ in range(ntrial):
+        masking.apply_apodized_bright_masks_mbexp(
+            mbexp=data['mbexp'],
+            bright_info=bright_info,
+            noise_mbexp=data['noise_mbexp'],
+            mfrac_mbexp=data['mfrac_mbexp'],
+            ormasks=data['ormasks'],
+        )
+        after = snapshot_masking_state(data)
+
+        assert_masking_idempotent(data, before, after)
+
+
 if __name__ == '__main__':
     # test_apply_apodized_bright_masks(show=True)
     test_apply_apodized_bright_masks_subexp(show=True)
     # test_apply_apodized_edge_masks(show=True)
     # test_apply_apodized_bright_masks_metadetect(show=True)
+    test_apply_apodized_edge_masks_idempotent()
+    test_apply_apodized_bright_masks_idempotent()
