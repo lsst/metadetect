@@ -204,8 +204,8 @@ def convert_refcat_to_bright_info(ref_cat, mag_radius_relation):
     # to avoid multiple WCS calls and pass those entries that are close
     # enough to a given cell. This change needs to happen in the
     # metadetect package as well.
-    bright_info["ra"] = ref_cat[cuts]["coord_ra"] * 180.0 / np.pi
-    bright_info["dec"] = ref_cat[cuts]["coord_dec"] * 180.0 / np.pi
+    bright_info["ra"] = ref_cat[cuts]["coord_ra"].as_numpy() * 180.0 / np.pi
+    bright_info["dec"] = ref_cat[cuts]["coord_dec"].as_numpy() * 180.0 / np.pi
 
     return bright_info
 
