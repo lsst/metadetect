@@ -362,8 +362,9 @@ class MetadetectTask(Task):
             result[shear_str] = res
 
         # The scalar masked fraction (max over bands of the mean mfrac) is
-        # computed here because apodization now happens inside this method.
+        # computed in this method because apodization now happens here.
         # Unlike '_diagnostics', downstream callers may rely on this value.
+        # So we include it in the result dictionary returned.
         result['mask_frac'] = mask_frac
 
         # For additional information needed only for unit tests, include them
