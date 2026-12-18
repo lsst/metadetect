@@ -499,7 +499,7 @@ def coadd_exposures(exposures):
 
         coadd_exp.mask.array |= exp.mask.array
 
-        w = np.where(exp.variance.array > 0)
+        w = np.where((exp.variance.array > 0))  # & np.isfinite(exp.variance.array))
         medvar = np.median(exp.variance.array[w])
         this_weight = 1.0 / medvar
 
