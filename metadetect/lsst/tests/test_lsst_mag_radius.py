@@ -52,7 +52,7 @@ def test_mag_radius_relations_smoke(configurable):
     # Evaluate at very bright magnitudes, where analytic relations are most
     # likely to blow past their advertised maximum radius, and confirm the
     # output never exceeds max_radius_pixels.
-    mag = np.array([-np.inf, -100.0, -1.5])
+    mag = np.array([-np.inf, -100.0, -1.5, 0.01])
     radius_pixels = relation(mag)
     assert np.all(radius_pixels <= relation.max_radius_pixels), (
         f"radii {radius_pixels} exceed max_radius_pixels="
@@ -60,9 +60,16 @@ def test_mag_radius_relations_smoke(configurable):
     )
 
     # Test that the relation works for scalars as well.
-    radius_pixels_scalar = relation(-10.0)
-    assert radius_pixels_scalar <= relation.max_radius_pixels, (
-        f"radius {radius_pixels_scalar} exceeds max_radius_pixels="
+    radius_pixels_float = relation(-10.0)
+    assert radius_pixels_float <= relation.max_radius_pixels, (
+        f"radius {radius_pixels_float} exceeds max_radius_pixels="
+        f"{relation.max_radius_pixels}"
+    )
+
+    # Test that the relation works for scalars as well.
+    radius_pixels_int = relation(-10)
+    assert radius_pixels_int <= relation.max_radius_pixels, (
+        f"radius {radius_pixels_int} exceeds max_radius_pixels="
         f"{relation.max_radius_pixels}"
     )
 
