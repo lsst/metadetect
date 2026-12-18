@@ -194,19 +194,23 @@ class DESY6MagnitudeToMaskRadius(BaseMagnitudeToMaskRadius):
 class RubinDP2MagnitudeToMaskRadius(BaseMagnitudeToMaskRadius):
     """Rubin DP2 analytic magnitude-to-radius relation.
 
-    Credit: Philip de Luca
-    See https://discovery-alliance.slack.com/archives/C0AMPHJ1GMR/p1788880765460249
+    This is calibrated to eliminate spurious lensing signal around stars,
+    and is applicable to the 'object' background subtracted DP2 coadds.
     """
 
     name = "dp2"
-    max_radius_pixels = np.ceil(10**(-0.147*5 + 4.07))
+    max_radius_pixels = 900
 
     @classmethod
     def _broken_powerlaw(cls, mag: float):
-        if mag < 15:
-            return -0.147*max(mag, 5) + 4.07
+        if mag < 9:
+            return np.log10(900)
+        elif mag < 11:
+            return -0.382 * mag + 6.36
+        elif mag < 20.5:
+            return -0.067 * mag + 2.917
         else:
-            return -0.089*mag + 3.20
+            return -np.inf
 
     def __call__(self, mag):
         mag = np.asarray(mag)
