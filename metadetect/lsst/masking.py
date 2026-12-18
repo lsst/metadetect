@@ -190,16 +190,13 @@ def convert_refcat_to_bright_info(ref_cat, mag_radius_relation):
     # We take in the whole ref_cat not just a particular flux to have the
     # flexibility to adjust the mapping based on other columns if needed.
     mag = -2.5 * np.log10(ref_cat["phot_g_mean_flux"]) + 31.4
-    if not (cuts := (mag <= 17)).any():
-        return None
-
-    # The radius_pixel calculation needs to happen in tandem with the
-    # pixelMargin config field (see drp_tasks MetadetectionShearConfig).
-    mag = mag[cuts]
-
     radius_pixels = mag_radius_relation(mag)
 
-    bright_info = {"radius_pixels": radius_pixels}
+    cuts = radius_pixels > 0
+    if not cuts.any():
+        return None
+
+    bright_info = {"radius_pixels": radius_pixels[cuts]}
 
     # Metadetect expects RA, DEC to be in degrees, while the LSST Science
     # Pipelines typically work in radians.
