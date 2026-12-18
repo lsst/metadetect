@@ -131,7 +131,7 @@ class HscMagnitudeToMaskRadius(BaseMagnitudeToMaskRadius):
 
     def __call__(self, mag):
         radius_pixels = np.zeros_like(mag)
-        radius_pixels[mag <= 17] = 100.0
+        radius_pixels[mag <= 20] = 100.0
         radius_pixels[mag <= 14] = 200.0
         radius_pixels[mag <= 11] = 450.0
         return radius_pixels
