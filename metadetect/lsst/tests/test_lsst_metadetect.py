@@ -437,6 +437,7 @@ def test_lsst_zero_weights(show=False):
 
         resdict = run_metadetect(rng=rng, config=None, **data)
         del resdict['_diagnostics']
+        del resdict['mask_frac']
 
         if do_zero:
             for shear_type, tres in resdict.items():
@@ -481,6 +482,7 @@ def test_lsst_masked_as_bright(show=False):
 
         resdict = run_metadetect(rng=rng, config=None, **data)
         del resdict['_diagnostics']
+        del resdict['mask_frac']
 
         if show:
             import matplotlib.pyplot as mplt
