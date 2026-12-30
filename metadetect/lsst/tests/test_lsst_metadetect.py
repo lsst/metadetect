@@ -9,7 +9,7 @@ import logging
 import ngmix
 import metadetect
 from metadetect import procflags
-from metadetect.lsst.metadetect import run_metadetect
+from metadetect.lsst.metadetect import measure_weighted_mfrac, run_metadetect
 from metadetect.lsst.measure import get_pgauss_fitter
 from metadetect.lsst.configs import get_config
 from metadetect.lsst import util
@@ -573,6 +573,35 @@ def test_lsst_metadetect_mfrac_ormask(show=False):
                 & (res[shear]["mfrac"] < 0.60)
             )
             assert np.any(res[shear]["ormask"] & flag != 0)
+
+
+def test_measure_weighted_mfrac_position():
+    """
+    The masked fraction must be read at the position of the object, in an
+    image that is not symmetric and not square.
+    """
+    ny, nx = 120, 160
+    scale = 0.2
+    fwhm = 1.2
+
+    mfrac = np.zeros((ny, nx))
+    mfrac[:, 80:] = 0.5
+    mfrac[20:40, 20:50] = 1.0
+
+    x = np.array([30.3, 60.0, 78.6, 120.2, 140.0, 45.0])
+    y = np.array([90.1, 30.0, 60.4, 30.7, 100.0, 38.2])
+
+    jac = ngmix.DiagonalJacobian(scale=scale, row=0, col=0)
+    measured = measure_weighted_mfrac(mfrac=mfrac, x=x, y=y, jac=jac, fwhm=fwhm)
+
+    rows, cols = np.mgrid[:ny, :nx]
+    sigma = ngmix.moments.fwhm_to_sigma(fwhm) / scale
+    expected = []
+    for xc, yc in zip(x, y):
+        wgt = np.exp(-0.5 * ((cols - xc)**2 + (rows - yc)**2) / sigma**2)
+        expected.append((wgt * mfrac).sum() / wgt.sum())
+
+    np.testing.assert_allclose(measured, expected, atol=1.0e-3)
 
 
 @pytest.mark.skipif(
