@@ -608,6 +608,34 @@ def test_measure_weighted_mfrac_position():
     skip_tests_on_simulations,
     reason='descwl_shear_sims and/or descwl_coadd not available'
 )
+def test_lsst_metadetect_bmask_blends():
+    """
+    Each object must have the bmask of its own peak, also if the catalog
+    contains parents of blends, which are not in the output.
+    """
+    rng = np.random.RandomState(seed=55)
+
+    sim_data = make_lsst_sim(rng.randint(0, 2**30), layout='random', mag=22)
+    data = do_coadding(rng=rng, sim_data=sim_data, nowarp=True)
+
+    afw_image.Mask.addMaskPlane('BRIGHT_EXPANDED')
+    bright = afw_image.Mask.getPlaneBitMask('BRIGHT_EXPANDED')
+    mask = data['mbexp']['i'].mask
+    half = mask.array.shape[1] // 2
+    mask.array[:, half:] |= bright
+
+    res = run_metadetect(config=None, rng=rng, **data)['noshear']
+
+    peak_col = res['col'] - res['col_diff'] - res['col0']
+    masked = peak_col > half - 0.5
+    assert masked.any() and not masked.all()
+    np.testing.assert_array_equal(res['bmask'] & bright != 0, masked)
+
+
+@pytest.mark.skipif(
+    skip_tests_on_simulations,
+    reason='descwl_shear_sims and/or descwl_coadd not available'
+)
 @pytest.mark.parametrize('deblender', ['sdss', 'scarlet'])
 def test_lsst_metadetect_deblender_grid(deblender):
     rng = np.random.RandomState(seed=116)
