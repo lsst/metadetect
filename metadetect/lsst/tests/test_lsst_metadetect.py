@@ -9,7 +9,7 @@ import logging
 import ngmix
 import metadetect
 from metadetect import procflags
-from metadetect.lsst.metadetect import run_metadetect
+from metadetect.lsst.metadetect import measure_weighted_mfrac, run_metadetect
 from metadetect.lsst.measure import get_pgauss_fitter
 from metadetect.lsst.configs import get_config
 from metadetect.lsst import util
@@ -573,6 +573,63 @@ def test_lsst_metadetect_mfrac_ormask(show=False):
                 & (res[shear]["mfrac"] < 0.60)
             )
             assert np.any(res[shear]["ormask"] & flag != 0)
+
+
+def test_measure_weighted_mfrac_position():
+    """
+    The masked fraction must be read at the position of the object, in an
+    image that is not symmetric and not square.
+    """
+    ny, nx = 120, 160
+    scale = 0.2
+    fwhm = 1.2
+
+    mfrac = np.zeros((ny, nx))
+    mfrac[:, 80:] = 0.5
+    mfrac[20:40, 20:50] = 1.0
+
+    x = np.array([30.3, 60.0, 78.6, 120.2, 140.0, 45.0])
+    y = np.array([90.1, 30.0, 60.4, 30.7, 100.0, 38.2])
+
+    jac = ngmix.DiagonalJacobian(scale=scale, row=0, col=0)
+    measured = measure_weighted_mfrac(mfrac=mfrac, x=x, y=y, jac=jac, fwhm=fwhm)
+
+    rows, cols = np.mgrid[:ny, :nx]
+    sigma = ngmix.moments.fwhm_to_sigma(fwhm) / scale
+    expected = []
+    for xc, yc in zip(x, y):
+        wgt = np.exp(-0.5 * ((cols - xc)**2 + (rows - yc)**2) / sigma**2)
+        expected.append((wgt * mfrac).sum() / wgt.sum())
+
+    np.testing.assert_allclose(measured, expected, atol=1.0e-3)
+
+
+@pytest.mark.skipif(
+    skip_tests_on_simulations,
+    reason='descwl_shear_sims and/or descwl_coadd not available'
+)
+def test_lsst_metadetect_bmask_blends():
+    """
+    Each object must have the bmask of its own peak, also if the catalog
+    contains parents of blends, which are not in the output.
+    """
+    rng = np.random.RandomState(seed=55)
+
+    sim_data = make_lsst_sim(rng.randint(0, 2**30), layout='random', mag=22)
+    data = do_coadding(rng=rng, sim_data=sim_data, nowarp=True)
+
+    afw_image.Mask.addMaskPlane('BRIGHT_EXPANDED')
+    bright = afw_image.Mask.getPlaneBitMask('BRIGHT_EXPANDED')
+    mask = data['mbexp']['i'].mask
+    half = mask.array.shape[1] // 2
+    mask.array[:, half:] |= bright
+
+    res = run_metadetect(config=None, rng=rng, **data)['noshear']
+
+    peak_col = res['col'] - res['col_diff'] - res['col0']
+    masked = peak_col > half - 0.5
+    assert masked.any() and not masked.all()
+    np.testing.assert_array_equal(res['bmask'] & bright != 0, masked)
 
 
 @pytest.mark.skipif(

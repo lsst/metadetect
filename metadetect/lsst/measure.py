@@ -327,7 +327,7 @@ def measure(
 
     inner_bbox = geom.Box2D(detexp.getBBox()).erodedBy(border)
 
-    for i, source in enumerate(extractor.children()):
+    for source in extractor.children():
 
         # perform basic measurements using stack algorithms
         # see DetectAndDeblendConfig for details
@@ -338,7 +338,7 @@ def measure(
 
         source_id = source.getId()
 
-        bmask = bmasks[i]
+        bmask = bmasks[source_id]
 
         stamp_flags = 0
         try:
@@ -484,7 +484,7 @@ def _get_combined_struct(gauss_res, pgauss_res):
 
 def get_bmasks(sources, exposure):
     """
-    get a list of all the bmasks for the sources
+    get the bmasks for all the sources
 
     Parameters
     ----------
@@ -495,13 +495,12 @@ def get_bmasks(sources, exposure):
 
     Returns
     -------
-    list of bmask values
+    dict of bmask values, keyed by source id
     """
-    bmasks = []
-    for source in sources:
-        bmask = get_bmask(source=source, exposure=exposure)
-        bmasks.append(bmask)
-    return bmasks
+    return {
+        source.getId(): get_bmask(source=source, exposure=exposure)
+        for source in sources
+    }
 
 
 def get_bmask(source, exposure):

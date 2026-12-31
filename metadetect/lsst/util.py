@@ -849,16 +849,17 @@ def get_jacobian(exp, cen):
 
     relative_cen = cen - geom.Extent2D(xy0)
 
-    # ESS reverse engineered this convention mismatch.  No documentation
-    # was found.  Don't change this unless you know what you are doing.
+    # The rows of the matrix are the offsets to the east and to the north for a
+    # step in x and in y.  The shear convention needs u to increase to the west
+    # and v to the north.
 
     return ngmix.Jacobian(
         x=relative_cen.getX(),
         y=relative_cen.getY(),
-        dudx=matrix[1, 1],
-        dudy=-matrix[1, 0],
-        dvdx=matrix[0, 1],
-        dvdy=-matrix[0, 0],
+        dudx=-matrix[0, 0],
+        dudy=-matrix[0, 1],
+        dvdx=matrix[1, 0],
+        dvdy=matrix[1, 1],
     )
 
 

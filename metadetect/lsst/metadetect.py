@@ -365,16 +365,14 @@ def measure_weighted_mfrac(
     Parameters
     ----------
     mfrac : np.ndarray
-        The input image with which to compute the weighted averages.
+        The input image with which to compute the weighted averages, indexed
+        by [row, col].
     x : np.ndarray
         The input x/col values for the positions at which to compute the
         weighted average.
     y : np.ndarray
         The input y/row values for the positions at which to compute the
         weighted average.
-    box_sizes : np.ndarray
-        The size of the stamp to use to measure the weighted average. Should be
-        big enough to hold 2 * `fwhm`.
     jac: ngmix.Jacobian
         The jacobian for the data
     fwhm : float or None
@@ -396,8 +394,9 @@ def measure_weighted_mfrac(
         [0, 0, 0, 0, ngmix.moments.fwhm_to_T(fwhm), 1],
         'gauss',
     )
-    sigma = ngmix.moments.fwhm_to_sigma(fwhm)
-    box_rad = int(round(sigma * 5))
+    # The aperture is in arcsec, but the box is in pixels.
+    maxrad = 5 * ngmix.moments.fwhm_to_sigma(fwhm)
+    box_rad = int(np.ceil(maxrad / jac.get_scale()))
 
     mfracs = []
     for i in range(x.shape[0]):
@@ -418,7 +417,7 @@ def measure_weighted_mfrac(
         if yend > ny:
             yend = ny
 
-        sub_mfrac = mfrac[xstart:xend, ystart:yend]
+        sub_mfrac = mfrac[ystart:yend, xstart:xend]
         if sub_mfrac.size == 0:
             mfracs.append(1.0)
         else:
@@ -431,7 +430,7 @@ def measure_weighted_mfrac(
                 jacobian=this_jac,
             )
 
-            stats = gauss_wgt.get_weighted_sums(obs, maxrad=box_rad)
+            stats = gauss_wgt.get_weighted_sums(obs, maxrad=maxrad)
 
             # this is the weighted average in the image using the
             # Gaussian as the weight.
